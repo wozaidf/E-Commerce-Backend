@@ -1,0 +1,46 @@
+<component name="InspectionProjectProfileManager">
+  <profile version="1.0">
+    <option name="myName" value="Project Default" />
+    <inspection_tool class="PyPackageRequirementsInspection" enabled="false" level="WARNING" enabled_by_default="false">
+      <option name="ignoredPackages">
+        <list>
+          <option value="blas" />
+          <option value="bzip2" />
+          <option value="cudatoolkit" />
+          <option value="ffmpeg" />
+          <option value="gmp" />
+          <option value="gnutls" />
+          <option value="intel-openmp" />
+          <option value="lame" />
+          <option value="lcms2" />
+          <option value="ld_impl_linux-64" />
+          <option value="libgcc-ng" />
+          <option value="libiconv" />
+          <option value="libstdcxx-ng" />
+          <option value="libuv" />
+          <option value="mkl" />
+          <option value="mkl-service" />
+          <option value="mkl_fft" />
+          <option value="mkl_random" />
+          <option value="ncurses" />
+          <option value="nettle" />
+          <option value="ninja" />
+          <option value="numpy-base" />
+          <option value="openh264" />
+          <option value="pytorch" />
+          <option value="readline" />
+          <option value="chardet" />
+          <option value="decorator" />
+        </list>
+      </option>
+    </inspection_tool>
+    <inspection_tool class="PyStubPackagesAdvertiser" enabled="true" level="WARNING" enabled_by_default="true">
+      <option name="ignoredPackages">
+        <list>
+          <option value="pandas" />
+          <option value="scipy" />
+        </list>
+      </option>
+    </inspection_tool>
+  </profile>
+</component>
