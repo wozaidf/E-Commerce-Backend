@@ -1,4 +1,45 @@
-from argon2 import PasswordHasher
+from datetime import datetime, timedelta, timezone
 
-# PasswordHasher 默认使用 Argon2id，并自动生成随机盐。
-password_hasher = PasswordHasher()
+import jwt
+from pwdlib import PasswordHash
+
+from src.core.config import settings
+
+# 默认使用 Argon2id，并自动生成随机盐。
+password_hasher = PasswordHash.recommended()
+
+
+# JWT 令牌生成公共函数
+def _create_token(
+    data: dict,
+    expires_delta: timedelta,
+    token_type: str,
+) -> str:
+    to_encode = data.copy()
+    now = datetime.now(timezone.utc)
+
+    to_encode.update({
+        "exp": now + expires_delta,
+        "iat": now,
+        "type": token_type,
+    })
+
+    return jwt.encode(to_encode, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+
+
+# 生成访问令牌
+def create_access_token(data: dict) -> str:
+    return _create_token(
+        data=data,
+        expires_delta=timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
+        token_type="access",
+    )
+
+
+# 生成刷新令牌
+def create_refresh_token(data: dict) -> str:
+    return _create_token(
+        data=data,
+        expires_delta=timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
+        token_type="refresh",
+    )

@@ -1,19 +1,15 @@
-import os
-
 import pymysql
-from dotenv import load_dotenv
-
-load_dotenv()
+from src.core.config import settings
 
 
 def connect_database():
     """本地连接映射端口；Compose 通过 MYSQL_HOST=mysql 连接数据库。"""
     return pymysql.connect(
-        host=os.getenv("MYSQL_HOST", "127.0.0.1"),
-        port=int(os.getenv("MYSQL_PORT", os.getenv("MYSQL_HOST_PORT", "3307"))),
-        user=os.getenv("MYSQL_USER", "ecommerce"),
-        password=os.environ["MYSQL_PASSWORD"],
-        database=os.getenv("MYSQL_DATABASE", "ecommerce"),
+        host=settings.MYSQL_HOST,
+        port=settings.MYSQL_PORT if settings.MYSQL_PORT is not None else settings.MYSQL_HOST_PORT,
+        user=settings.MYSQL_USER,
+        password=settings.MYSQL_PASSWORD,
+        database=settings.MYSQL_DATABASE,
         charset="utf8mb4",
         connect_timeout=10,
         autocommit=False,

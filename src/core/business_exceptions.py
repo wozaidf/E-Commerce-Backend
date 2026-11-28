@@ -21,6 +21,7 @@ class BusinessException(Exception):
 
 # 定义常用的业务异常（如何抛出这个错误？）
 
+# 用户已存在异常
 class UserAlreadyExistsException(BusinessException):
 
     def __init__(self):
@@ -28,6 +29,16 @@ class UserAlreadyExistsException(BusinessException):
             code=ErrorCode.USER_ALREADY_EXISTS,
             message="用户已存在",
             status_code=status.HTTP_409_CONFLICT
+        )
+
+# 用户不存在异常
+class InvalidCredentialsException(BusinessException):
+
+    def __init__(self):
+        super().__init__(
+            code=ErrorCode.INVALID_CREDENTIALS,
+            message="用户名或密码错误",
+            status_code=status.HTTP_401_UNAUTHORIZED
         )
 
 

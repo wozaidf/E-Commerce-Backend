@@ -1,8 +1,8 @@
 from pymysql import Connection, IntegrityError
-
-from src.core.exceptions import UserAlreadyExistsException
-from src.core.security import password_hasher
-from src.schemas.auth import RegisteredUser, RegisterRequest
+from pymysql.cursors import DictCursor
+from src.core.business_exceptions import UserAlreadyExistsException,InvalidCredentialsException
+from src.core.security import password_hasher,create_access_token, create_refresh_token
+from src.schemas.auth import RegisteredUser, RegisterRequest, LoginRequest, LoginResponse
 
 # 用户注册服务
 def register_user(payload: RegisterRequest, connection: Connection) -> RegisteredUser:
@@ -31,3 +31,40 @@ def register_user(payload: RegisterRequest, connection: Connection) -> Registere
         raise
 
     return RegisteredUser(id=user_id, username=payload.username)
+
+# 用户登录服务
+def login_user(payload: LoginRequest, connection: Connection) -> LoginResponse:
+    # 1. 查询用户
+    with connection.cursor(DictCursor) as cursor:
+        cursor.execute(
+            "SELECT id, username, password_hash, role FROM users WHERE username = %s",
+            (payload.username,),
+        )
+        user = cursor.fetchone()
+
+    # 2. 判断用户是否存在
+    if user is None:
+        raise InvalidCredentialsException()
+
+    # 3. 验证密码
+    if not password_hasher.verify(
+        payload.password.get_secret_value(),
+        user["password_hash"],
+    ):
+        raise InvalidCredentialsException()
+
+    # 4. 生成 Token
+    access_token = create_access_token(
+        data={"sub": str(user["id"]), "role": user["role"]}
+    )
+
+    refresh_token = create_refresh_token(
+        data={"sub": str(user["id"])}
+    )
+
+    # 5. 返回登录结果
+    return LoginResponse(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        token_type="bearer",
+    )
