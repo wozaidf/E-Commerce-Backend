@@ -1,6 +1,6 @@
 from contextlib import asynccontextmanager
 from starlette.concurrency import run_in_threadpool
-from src.core.database import init_database
+from src.db.mysql import init_database
 
 from fastapi import FastAPI
 from src.core.exception_handlers import register_exception_handlers

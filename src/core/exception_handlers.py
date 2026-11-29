@@ -5,7 +5,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
-from src.core.exceptions import BusinessException
+from src.core.business_exceptions  import BusinessException
 from src.core.error_codes import ErrorCode
 from src.core.response import error
 

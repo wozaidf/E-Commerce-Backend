@@ -41,9 +41,11 @@ def login_user(payload: LoginRequest, connection: Connection) -> LoginResponse:
             (payload.username,),
         )
         user = cursor.fetchone()
+        print(user)
 
     # 2. 判断用户是否存在
     if user is None:
+        print("用户不存在")
         raise InvalidCredentialsException()
 
     # 3. 验证密码
@@ -51,13 +53,14 @@ def login_user(payload: LoginRequest, connection: Connection) -> LoginResponse:
         payload.password.get_secret_value(),
         user["password_hash"],
     ):
+        print("密码错误")
         raise InvalidCredentialsException()
 
-    # 4. 生成 Token
+    # 4. 生成 JWT_Token
     access_token = create_access_token(
         data={"sub": str(user["id"]), "role": user["role"]}
     )
-
+    # 生成 refesh_token
     refresh_token = create_refresh_token(
         data={"sub": str(user["id"])}
     )

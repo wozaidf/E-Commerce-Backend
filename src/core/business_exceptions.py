@@ -31,7 +31,7 @@ class UserAlreadyExistsException(BusinessException):
             status_code=status.HTTP_409_CONFLICT
         )
 
-# 用户不存在异常
+# 登录凭据错误异常（用户名不存在或密码错误）
 class InvalidCredentialsException(BusinessException):
 
     def __init__(self):

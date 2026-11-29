@@ -3,7 +3,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
 
-from src.core.database import get_connection
+from src.db.mysql import get_connection
 from src.schemas.auth import RegisteredUser, RegisterRequest, LoginRequest, LoginResponse, RefreshRequest
 from src.services.auth import register_user, login_user
 
@@ -25,7 +25,7 @@ async def login(payload: LoginRequest, connection: Annotated[Connection, Depends
 
 
 # 刷新令牌
-@router.post("/refresh", response_model=ApiResponse[LoginResponse])
+@router.post("/refresh", status_code=status.HTTP_200_OK, response_model=ApiResponse[LoginResponse])
 async def refresh(payload: RefreshRequest):
     pass
 
