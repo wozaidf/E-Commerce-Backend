@@ -44,3 +44,8 @@ class ErrorCode(IntEnum):
     # 支付异常
     PAYMENT_FAILED = 70001  # 支付处理失败
     ORDER_ALREADY_PAID = 70002  # 订单已支付，不能重复支付
+
+    # token
+    ACCESS_TOKEN_EXPIRED = "ACCESS_TOKEN_EXPIRED"
+    REFRESH_TOKEN_EXPIRED = "REFRESH_TOKEN_EXPIRED"
+    INVALID_TOKEN = "INVALID_TOKEN"

@@ -32,6 +32,12 @@ class LoginResponse(BaseModel):
     refresh_token: str
 
 
-# 刷新令牌请求模型
+# 刷新令牌请求参数模型
 class RefreshRequest(BaseModel):
     refresh_token: str
+
+# 刷新令牌响应模型
+class RefreshResponse(BaseModel):
+    access_token: str
+    refresh_token: str
+    token_type: str = "bearer"

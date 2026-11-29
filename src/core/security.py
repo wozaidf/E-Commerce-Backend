@@ -1,9 +1,7 @@
 import jwt
-import hashlib
 from datetime import datetime, timedelta, timezone
 from pwdlib import PasswordHash
 from src.core.config import settings
-from src.db.redis import redis_client
 
 # 默认使用 Argon2id，并自动生成随机盐。
 password_hasher = PasswordHash.recommended()
@@ -49,17 +47,4 @@ def create_refresh_token(data: dict) -> str:
         expires_delta=expires_delta,
         token_type="refresh"
     )
-
-    # 计算 Refresh Token 的哈希值
-    token_hash = hashlib.sha256(
-        refresh_token.encode()
-    ).hexdigest()
-
-    # 存入 Redis
-    redis_client.setex(
-        name=f"refresh_token_hash_key:{token_hash}",
-        value=str(data["sub"]),
-        time=int(expires_delta.total_seconds()),
-    )
-
     return refresh_token

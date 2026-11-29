@@ -4,8 +4,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, status
 
 from src.db.mysql import get_connection
-from src.schemas.auth import RegisteredUser, RegisterRequest, LoginRequest, LoginResponse, RefreshRequest
-from src.services.auth import register_user, login_user
+from src.schemas.auth import RegisteredUser, RegisterRequest, LoginRequest, LoginResponse, RefreshRequest,RefreshResponse
+from src.services.auth import register_user, login_user,refresh_token
 
 from src.core.response import ApiResponse, success
 
@@ -24,10 +24,10 @@ async def login(payload: LoginRequest, connection: Annotated[Connection, Depends
     return success(data=login_user(payload, connection))
 
 
-# 刷新令牌
-@router.post("/refresh", status_code=status.HTTP_200_OK, response_model=ApiResponse[LoginResponse])
+# 刷新令牌（刷新access token，轮换refesh token）
+@router.post("/refresh", status_code=status.HTTP_200_OK, response_model=ApiResponse[RefreshResponse])
 async def refresh(payload: RefreshRequest):
-    pass
+    return success(data=refresh_token(payload))
 
 
 # 退出登录

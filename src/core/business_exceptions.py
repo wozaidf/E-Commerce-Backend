@@ -2,7 +2,8 @@ from src.core.error_codes import ErrorCode
 from fastapi import status
 
 
-# 业务异常的父类
+# 业务异常的父类（自定义业务异常类，然后让fastapi自己管控异常：检测到异常原型是BusinessException就用下面的异常返回模板）
+# 为啥要自己定义异常返回模板：因为可以自定义为json格式异常返回模板
 class BusinessException(Exception):
 
     def __init__(
@@ -40,6 +41,38 @@ class InvalidCredentialsException(BusinessException):
             message="用户名或密码错误",
             status_code=status.HTTP_401_UNAUTHORIZED
         )
+
+# 刷新令牌过期异常
+class RefreshTokenExpiredException(BusinessException):
+
+    def __init__(self):
+        super().__init__(
+            code=ErrorCode.REFRESH_TOKEN_EXPIRED,
+            message="刷新令牌已过期，请重新登录",
+            status_code=status.HTTP_401_UNAUTHORIZED
+        )
+
+# 访问令牌过期异常
+class AccessTokenExpiredException(BusinessException):
+
+    def __init__(self):
+        super().__init__(
+            code=ErrorCode.ACCESS_TOKEN_EXPIRED,
+            message="访问令牌已过期，请刷新令牌",
+            status_code=status.HTTP_401_UNAUTHORIZED
+        )
+
+
+# 无效令牌异常
+class InvalidTokenException(BusinessException):
+
+    def __init__(self):
+        super().__init__(
+            code=ErrorCode.INVALID_TOKEN,
+            message="无效的令牌",
+            status_code=status.HTTP_401_UNAUTHORIZED
+        )
+
 
 
 class ProductNotFoundException(BusinessException):
