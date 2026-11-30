@@ -1,15 +1,14 @@
 from datetime import timedelta
 from pymysql import Connection, IntegrityError
 from pymysql.cursors import DictCursor
-from src.core.business_exceptions import UserAlreadyExistsException, InvalidCredentialsException,RefreshTokenExpiredException,InvalidTokenException
-from src.core.security import password_hasher, create_access_token, create_refresh_token
+from src.core.business_exceptions import UserAlreadyExistsException, InvalidCredentialsException,InvalidTokenException
+from src.core.security import password_hasher, create_access_token, create_refresh_token, verify_token
 from src.schemas.auth import RegisteredUser, RegisterRequest, LoginRequest, LoginResponse, RefreshResponse, \
-    RefreshRequest
+    RefreshRequest, LogoutRequest, LogoutResponse
 from src.core.config import settings
 from src.db.redis import redis_client
 import hashlib
 from redis.exceptions import WatchError
-import jwt
 
 
 # 用户注册服务
@@ -82,8 +81,8 @@ def login_user(payload: LoginRequest, connection: Connection) -> LoginResponse:
         refresh_token_.encode()
     ).hexdigest()
     redis_client.setex(
-        name=f"refresh_token_hash_key:{token_hash}",
-        value=str({"sub": str(user["id"])}),
+        name=f"refresh:{token_hash}",
+        value=str(user["id"]),
         time=int(expires_delta.total_seconds()),
     )
 
@@ -97,25 +96,10 @@ def login_user(payload: LoginRequest, connection: Connection) -> LoginResponse:
 
 def refresh_token(payload: RefreshRequest) -> RefreshResponse:
     old_refresh_token = payload.refresh_token
-    # 1. 验证 JWT
-    try:
-        data = jwt.decode(
-            old_refresh_token,
-            settings.JWT_SECRET_KEY,
-            algorithms=[settings.JWT_ALGORITHM],
-            options={"require": ["exp", "sub", "type"]}
-        )
+    # 1. 验证刷新令牌
+    data = verify_token(old_refresh_token, "refresh")
 
-    except jwt.ExpiredSignatureError:
-        raise RefreshTokenExpiredException()
-
-    except jwt.InvalidTokenError:
-        raise InvalidTokenException()
-
-    # 2. 验证令牌类型并获取用户 ID
-    if data.get("type") != "refresh":
-        raise InvalidTokenException()
-
+    # 2. 获取用户 ID
     user_id = data["sub"]
 
     # 3. 计算旧 Refresh Token 的 Redis Key
@@ -134,11 +118,12 @@ def refresh_token(payload: RefreshRequest) -> RefreshResponse:
             stored_user_id = pipe.get(old_key)
 
             if stored_user_id != str(user_id):
+                print("Redis令牌验证失败")
                 raise InvalidTokenException()
 
             # 生成两个新 Token
-            new_access_token = create_access_token(user_id)
-            new_refresh_token = create_refresh_token(user_id)
+            new_access_token = create_access_token({"sub": str(user_id)})
+            new_refresh_token = create_refresh_token({"sub": str(user_id)})
 
             new_token_hash = hashlib.sha256(
                 new_refresh_token.encode()
@@ -170,5 +155,39 @@ def refresh_token(payload: RefreshRequest) -> RefreshResponse:
         access_token=new_access_token,
         refresh_token=new_refresh_token,
         token_type="bearer",
-        expires_in=1800 # 方便前端实现主动刷新机制，但是这里采用后端自动刷新
+        # expires_in=1800 # 方便前端实现主动刷新机制，但是这里采用后端自动刷新
     )
+
+
+# 用户退出登录服务
+def logout_user(payload: LogoutRequest, user_id: str) -> LogoutResponse:
+    # 1. 验证刷新令牌
+    data = verify_token(payload.refresh_token, "refresh")
+
+    # 2. 判断是不是当前用户自己的令牌
+    if data["sub"] != str(user_id):
+        raise InvalidTokenException()
+
+    # 3. 对 refresh_token 做哈希，拼出登录时存入 Redis 的 Key
+    token_hash = hashlib.sha256(payload.refresh_token.encode()).hexdigest()
+    key = f"refresh:{token_hash}"
+
+    # 4. 检查 Redis 中的刷新令牌，然后删除
+    # 为啥用事务：防止退出登录的同时，刷新接口又用这个令牌生成了新令牌
+    try:
+        with redis_client.pipeline() as pipe:
+            pipe.watch(key)
+            if pipe.get(key) != str(user_id):
+                raise InvalidTokenException()
+            # 开启 Redis 事务
+            pipe.multi()
+            # 删除刷新令牌，之后就不能再用它刷新 access_token 了
+            pipe.delete(key)
+            # 执行事务
+            pipe.execute()
+    except WatchError as exc:
+        raise InvalidTokenException() from exc
+
+    # 5. 返回退出登录的结果
+    # 这里只删除 refresh_token，access_token 在过期之前仍然可以使用
+    return LogoutResponse(revoked=True)

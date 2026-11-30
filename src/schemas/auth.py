@@ -16,7 +16,7 @@ class RegisterRequest(BaseModel):
 class RegisteredUser(BaseModel):
     id: int
     username: str
-    role: Literal["customer"] = "customer"
+    role: Literal["customer", "admin"] = "customer"
 
 
 # 登录请求模型
@@ -36,8 +36,19 @@ class LoginResponse(BaseModel):
 class RefreshRequest(BaseModel):
     refresh_token: str
 
+
 # 刷新令牌响应模型
 class RefreshResponse(BaseModel):
     access_token: str
     refresh_token: str
     token_type: str = "bearer"
+
+
+# 退出登录请求模型
+class LogoutRequest(BaseModel):
+    refresh_token: str = Field(min_length=1)
+
+
+# 退出登录响应模型
+class LogoutResponse(BaseModel):
+    revoked: bool = True

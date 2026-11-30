@@ -25,9 +25,14 @@ def init_database():
                     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
                     username VARCHAR(100) COLLATE utf8mb4_0900_as_cs NOT NULL UNIQUE,
                     password_hash VARCHAR(255) NOT NULL,
-                    role ENUM('customer', 'admin') NOT NULL DEFAULT 'customer'
+                    role ENUM('customer', 'admin') NOT NULL DEFAULT 'customer',
+                    status TINYINT NOT NULL DEFAULT 1
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
             """)
+            # 旧表不会因为 CREATE TABLE IF NOT EXISTS 自动增加字段，这里补上状态字段
+            cursor.execute("SHOW COLUMNS FROM users LIKE 'status'")
+            if cursor.fetchone() is None:
+                cursor.execute("ALTER TABLE users ADD COLUMN status TINYINT NOT NULL DEFAULT 1")
         connection.commit()
 
 # 获取数据库连接的生成器

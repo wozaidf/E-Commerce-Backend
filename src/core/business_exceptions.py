@@ -1,3 +1,4 @@
+# 自定义业务异常
 from src.core.error_codes import ErrorCode
 from fastapi import status
 
@@ -112,4 +113,14 @@ class ForbiddenException(BusinessException):
             code=ErrorCode.FORBIDDEN,
             message="没有操作权限",
             status_code=403
+        )
+
+
+# 用户不存在异常
+class UserNotFoundException(BusinessException):
+    def __init__(self):
+        super().__init__(
+            code=ErrorCode.USER_NOT_FOUND,
+            message="用户不存在",
+            status_code=404,
         )
