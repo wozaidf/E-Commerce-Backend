@@ -39,7 +39,7 @@ def get_current_user_id(
         raise InvalidTokenException() from exc
 
 
-# 检查当前用户是不是管理员，需要管理员权限的接口通过 Depends 调用（先验证access token然后根据根据获取的用户id去数据库中获取用户role，判断是不是admin）
+# 管理员验证：检查当前用户是不是管理员，需要管理员权限的接口通过 Depends 调用（先验证access token然后根据根据获取的用户id去数据库中获取用户role，判断是不是admin）
 def require_admin(
         user_id: Annotated[int, Depends(get_current_user_id)],
         connection: Annotated[Connection, Depends(get_connection)],

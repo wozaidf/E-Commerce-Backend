@@ -7,3 +7,6 @@ redis_client = Redis(
     db=0,  # 使用编号为 0 的逻辑数据库
     decode_responses=True  # 将返回的字节数据自动转换为字符串
 )
+
+def get_redis():
+    return redis_client     # 每次返回已有对象

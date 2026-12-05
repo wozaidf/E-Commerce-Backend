@@ -76,6 +76,24 @@ class InvalidTokenException(BusinessException):
 
 
 
+class CategoryNotFoundException(BusinessException):
+    def __init__(self):
+        super().__init__(
+            code=ErrorCode.CATEGORY_NOT_FOUND,
+            message="商品分类不存在",
+            status_code=404,
+        )
+
+
+class CategoryAlreadyExistsException(BusinessException):
+    def __init__(self):
+        super().__init__(
+            code=ErrorCode.CATEGORY_ALREADY_EXISTS,
+            message="同一父分类下已存在该名称的分类",
+            status_code=409,
+        )
+
+
 class ProductNotFoundException(BusinessException):
 
     def __init__(self):
@@ -123,4 +141,13 @@ class UserNotFoundException(BusinessException):
             code=ErrorCode.USER_NOT_FOUND,
             message="用户不存在",
             status_code=404,
+        )
+
+# 父级id不能是自身或自己的下级分类异常
+class InvalidCategoryHierarchyException(BusinessException):
+    def __init__(self):
+        super().__init__(
+            code=ErrorCode.INVALID_CATEGORY_HIERARCHY,
+            message="父分类不能是自身或自己的下级分类",
+            status_code=400,
         )

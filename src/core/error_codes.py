@@ -24,6 +24,10 @@ class ErrorCode(IntEnum):
     # 商品异常
     PRODUCT_NOT_FOUND = 30001  # 商品不存在
     PRODUCT_UNAVAILABLE = 30002  # 商品当前不可购买，如已下架或被禁用
+    CATEGORY_NOT_FOUND = 30003  # 商品分类不存在
+    CATEGORY_ALREADY_EXISTS = 30004  # 同一父分类下名称重复
+
+    INVALID_CATEGORY_HIERARCHY = 30006  # 分类父级关系形成循环
 
     # 库存异常
     INVENTORY_NOT_FOUND = 40001  # 商品对应的库存记录不存在

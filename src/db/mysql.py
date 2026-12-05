@@ -39,6 +39,6 @@ def init_database():
 def get_connection():
     connection = connect_database()
     try:
-        yield connection
+        yield connection # yield connection 就已经将数据库连接对象交给 FastAPI 了
     finally:
         connection.close()
