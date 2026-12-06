@@ -5,15 +5,17 @@ from src.schemas.product import (
     ProductCategoryResponse, CreateProductCategoryRequest,
     CreateProductCategoryResponse, UpdateProductCategoryRequest,
     UpdateProductCategoryResponse, GetProductListRequest,
-    ProductListItem, ProductDetailResponse
+    ProductListItem, ProductDetailResponse,CreateProductRequest
 )
 from pymysql import Connection
 from redis import Redis
 from typing import Annotated
 from src.db.mysql import get_connection
 from src.db.redis import get_redis
-from src.services.product import (list_product_categories, create_category,
-                                  update_category, get_product_list, get_detail)
+from src.services.product import (
+    list_product_categories, create_category,
+    update_category, get_product_list, get_detail,create_product
+)
 from src.core.dependencies import require_admin
 
 router = APIRouter(tags=["商品管理"])
@@ -74,3 +76,18 @@ def get_product_detail(
         redis_client: Annotated[Redis, Depends(get_redis)]  # 获取 Redis 客户端
 ):
     return success(data=get_detail(id, connection, redis_client))
+
+
+# 管理员添加商品
+@router.post(
+    "/products",
+    status_code=status.HTTP_201_CREATED,
+    response_model=ApiResponse[ProductDetailResponse],
+    dependencies=[Depends(require_admin)]
+)
+def create_product_detail(
+        request: CreateProductRequest,
+        connection: Annotated[Connection, Depends(get_connection)],
+        redis_client: Annotated[Redis, Depends(get_redis)]
+):
+    return success(data=create_product(request, connection, redis_client))

@@ -12,13 +12,13 @@ import time
 from src.core.business_exceptions import (
     CategoryNotFoundException, CategoryAlreadyExistsException,
     InvalidCategoryHierarchyException, ProductNotFoundException,
-     LockAcquisitionTimeoutException
+    LockAcquisitionTimeoutException
 )
 
 from src.schemas.product import (
     CategoryItem, ProductCategoryResponse, CreateProductCategoryRequest,
     CreateProductCategoryResponse, UpdateProductCategoryRequest,
-    UpdateProductCategoryResponse, ProductDetailResponse
+    UpdateProductCategoryResponse, ProductDetailResponse, CreateProductRequest
 )
 
 import logging
@@ -98,7 +98,8 @@ def create_category(request: CreateProductCategoryRequest, connection: Connectio
 def update_category(
         id: int,
         request: UpdateProductCategoryRequest,
-        connection: Connection) -> UpdateProductCategoryResponse:
+        connection: Connection
+) -> UpdateProductCategoryResponse:
     try:
         with connection.cursor(DictCursor) as cursor:
             # 1、锁定目标分类，保证校验和更新在同一事务内完成
@@ -336,7 +337,6 @@ def release_lock(
 
 
 # 获取商品详情服务
-# 获取商品详情服务
 def get_detail(
         id: int,
         connection: Connection,
@@ -487,3 +487,58 @@ def get_detail(
                     "商品详情互斥锁释放失败",
                     exc_info=True
                 )
+
+
+# 创建商品服务
+def create_product(
+        request: CreateProductRequest,
+        connection: Connection,
+        redis_client: Redis
+) -> ProductDetailResponse:
+    try:
+        # 1、检查商品分类是否存在
+        with connection.cursor(DictCursor) as cursor:
+            cursor.execute(
+                "SELECT id FROM product_categories WHERE id = %s",
+                (request.category_id,)
+            )
+            if cursor.fetchone() is None:
+                raise CategoryNotFoundException()
+
+            # 2、插入商品数据
+            cursor.execute(
+                "INSERT INTO products (name, description, category_id, price, stock, status) "
+                "VALUES (%s, %s, %s, %s, %s, %s)",
+                (request.name, request.description, request.category_id,
+                 request.price, request.stock, 1)  # 默认上架状态
+            )
+            # 3、获取新插入商品的 ID
+            product_id = cursor.lastrowid
+        # 提交事务
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+
+    # 4、redis缓存中删除商品列表缓存，确保下次查询时获取最新数据
+    try:
+        # 获取所有商品列表缓存的key，一次性删除所有匹配的 Key，代码简洁，但 Key 数量过多时可能长时间阻塞 Redis
+        keys = redis_client.keys("products:list:*")
+        if keys:
+            redis_client.delete(*keys)
+
+            # 逐个删除key，降低扫描阻塞风险，但逐个删除会增加网络通信次数
+            # for key in redis_client.scan_iter(
+            #         match="products:list:*"
+            # ):
+            #     redis_client.delete(key)
+    except RedisError:
+        logger.warning("商品列表缓存删除失败", exc_info=True)
+
+    return ProductDetailResponse(
+        id=product_id,
+        name=request.name,
+        description=request.description,
+        category_id=request.category_id,
+        status=1
+    )
