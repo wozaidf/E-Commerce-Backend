@@ -1,22 +1,47 @@
 from pymysql import Connection
-from redis import Redis,RedisError
+from redis import Redis, RedisError
 from pymysql.cursors import DictCursor
 from src.schemas.product import GetProductListRequest, ProductListItem
 from src.schemas.user import PageResponse
 from pydantic import ValidationError
 import json
 import hashlib
+import uuid
+import time
 
-from src.core.business_exceptions import CategoryNotFoundException, CategoryAlreadyExistsException, \
-    InvalidCategoryHierarchyException
+from src.core.business_exceptions import (
+    CategoryNotFoundException, CategoryAlreadyExistsException,
+    InvalidCategoryHierarchyException, ProductNotFoundException,
+     LockAcquisitionTimeoutException
+)
 
-from src.schemas.product import CategoryItem, ProductCategoryResponse, CreateProductCategoryRequest, \
-    CreateProductCategoryResponse, UpdateProductCategoryRequest, UpdateProductCategoryResponse
+from src.schemas.product import (
+    CategoryItem, ProductCategoryResponse, CreateProductCategoryRequest,
+    CreateProductCategoryResponse, UpdateProductCategoryRequest,
+    UpdateProductCategoryResponse, ProductDetailResponse
+)
 
 import logging
+
 logger = logging.getLogger(__name__)
 
-PRODUCT_LIST_CACHE_TTL = 300
+# 商品列表缓存有效期
+PRODUCT_LIST_CACHE_TTL = 60
+
+# 商品详情缓存有效期
+PRODUCT_DETAIL_CACHE_TTL = 300
+
+# 商品空值缓存有效期
+PRODUCT_NULL_CACHE_TTL = 30  # 30秒的空值缓存，防止缓存穿透
+
+PRODUCT_DETAIL_LOCK_TTL = 5  # 商品详情互斥锁有效期，单位秒
+
+PRODUCT_NULL_CACHE_VALUE = "NULL"  # 商品空值缓存的特殊标记
+
+PRODUCT_DETAIL_LOCK_WAIT_TIMEOUT = 3  # 获取商品详情互斥锁的最大等待时间，单位秒
+
+PRODUCT_DETAIL_LOCK_RETRY_INTERVAL = 0.1  # 获取商品详情互斥锁失败后的重试间隔，单位秒
+
 
 # 获取商品分类列表服务
 def list_product_categories(connection: Connection) -> ProductCategoryResponse:
@@ -170,7 +195,7 @@ def query_product_list(
 
             # 4、查询当前页商品
             sql = f"""
-                SELECT p.*
+                SELECT p.id, p.name, p.category_id, p.price, p.stock
                 FROM products AS p
                 JOIN (
                     SELECT id
@@ -204,7 +229,7 @@ def query_product_list(
         raise
 
 
-# 生成用于查询 Redis 的 Key
+# 生成用于商品列表查询 Redis 的 Key
 def build_product_list_cache_key(
         request: GetProductListRequest
 ) -> str:
@@ -234,7 +259,6 @@ def get_product_list(
         connection: Connection,
         redis_client: Redis
 ) -> PageResponse[ProductListItem]:
-
     # 1、根据请求参数生成 Redis 缓存 Key
     cache_key = build_product_list_cache_key(request)
 
@@ -267,3 +291,199 @@ def get_product_list(
 
     # 5、返回分页商品列表
     return result
+
+
+#  获取商品详细的sql查询
+def query_product_detail(
+        id: int,
+        connection: Connection
+) -> ProductDetailResponse:
+    with connection.cursor(DictCursor) as cursor:
+        # 查询商品详情
+        cursor.execute(
+            "SELECT id, name, description, category_id, status FROM products WHERE id = %s",
+            (id,)
+        )
+        product = cursor.fetchone()
+        if product is None:
+            return None
+        return ProductDetailResponse(**product)
+
+
+# 安全释放 Redis 互斥锁
+def release_lock(
+        redis_client: Redis,
+        lock_key: str,
+        lock_token: str
+) -> None:
+    lua_script = """
+    if redis.call("GET", KEYS[1]) == ARGV[1] then
+        return redis.call("DEL", KEYS[1])
+    else
+        return 0
+    end
+    """
+
+    try:
+        redis_client.eval(
+            lua_script,
+            1,
+            lock_key,
+            lock_token
+        )
+    except RedisError:
+        logger.warning("商品详情互斥锁释放失败", exc_info=True)
+
+
+# 获取商品详情服务
+# 获取商品详情服务
+def get_detail(
+        id: int,
+        connection: Connection,
+        redis_client: Redis
+) -> ProductDetailResponse:
+    # 1、生成商品详情缓存 Key 和互斥锁 Key
+    cache_key = f"products:detail:{id}"
+    lock_key = f"lock:products:detail:{id}"
+
+    lock_token = str(uuid.uuid4())
+
+    # 设置获取互斥锁的最大等待时间
+    deadline = time.monotonic() + PRODUCT_DETAIL_LOCK_WAIT_TIMEOUT
+
+    while True:
+
+        # 2、查询 Redis 商品详情缓存
+        try:
+            cached_data = redis_client.get(cache_key)
+
+            # 缓存命中
+            if cached_data is not None:
+
+                # 命中空值缓存
+                if cached_data == PRODUCT_NULL_CACHE_VALUE:
+                    raise ProductNotFoundException()
+
+                # 命中正常缓存
+                return ProductDetailResponse.model_validate_json(
+                    cached_data
+                )
+
+        except RedisError:
+            logger.warning("商品详情缓存读取失败", exc_info=True)
+
+            # Redis 故障，降级查询 MySQL
+            return query_product_detail(id, connection)
+
+        except ValidationError:
+            logger.warning("商品详情缓存数据校验失败", exc_info=True)
+
+        # 3、缓存未命中，尝试获取互斥锁
+        try:
+            lock_acquired = redis_client.set(
+                lock_key,
+                lock_token,
+                ex=PRODUCT_DETAIL_LOCK_TTL,
+                nx=True
+            )
+
+        except RedisError:
+            logger.warning("商品详情互斥锁获取失败", exc_info=True)
+
+            # Redis 故障，降级查询 MySQL
+            return query_product_detail(id, connection)
+
+        # 3.1、未获取到互斥锁
+        if not lock_acquired:
+
+            # 获取互斥锁失败，判断是否等待超时
+            if time.monotonic() >= deadline:
+                # 等待超时
+                raise LockAcquisitionTimeoutException()
+
+            # 等待其他请求完成缓存重建
+            # 短暂等待，再次执行循环
+            time.sleep(
+                min(
+                    PRODUCT_DETAIL_LOCK_RETRY_INTERVAL,
+                    max(0, deadline - time.monotonic())
+                )
+            )
+
+            continue
+
+        # 4、获取互斥锁成功
+        try:
+
+            # 4.1、双重检查 Redis 缓存 # 第一次查询 Redis 缓存和成功获取互斥锁之间存在时间差。在这段时间内，其他请求可能已经完成了 MySQL 查询
+            try:
+                cached_data = redis_client.get(cache_key)
+
+                if cached_data is not None:
+
+                    if cached_data == PRODUCT_NULL_CACHE_VALUE:
+                        raise ProductNotFoundException()
+
+                    return ProductDetailResponse.model_validate_json(
+                        cached_data
+                    )
+
+            except (RedisError, ValidationError):
+                logger.warning(
+                    "商品详情缓存二次检查失败",
+                    exc_info=True
+                )
+
+            # 4.2、查询 MySQL
+            try:
+                product = query_product_detail(id, connection)
+
+            except ProductNotFoundException:
+
+                # 4.3、写入空值缓存，防止缓存穿透
+                try:
+                    redis_client.set(
+                        cache_key,
+                        PRODUCT_NULL_CACHE_VALUE,
+                        ex=PRODUCT_NULL_CACHE_TTL
+                    )
+
+                except RedisError:
+                    logger.warning(
+                        "商品空值缓存写入失败",
+                        exc_info=True
+                    )
+
+                raise
+
+            # 4.4、写入正常商品缓存
+            try:
+                redis_client.set(
+                    cache_key,
+                    product.model_dump_json(),
+                    ex=PRODUCT_DETAIL_CACHE_TTL
+                )
+
+            except RedisError:
+                logger.warning(
+                    "商品详情缓存写入失败",
+                    exc_info=True
+                )
+
+            # 4.5、返回商品详情
+            return product
+
+        finally:
+            # 4.6、安全释放互斥锁
+            try:
+                release_lock(
+                    redis_client,
+                    lock_key,
+                    lock_token
+                )
+
+            except RedisError:
+                logger.warning(
+                    "商品详情互斥锁释放失败",
+                    exc_info=True
+                )

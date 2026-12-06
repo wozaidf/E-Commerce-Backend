@@ -1,4 +1,3 @@
-from datetime import datetime
 from decimal import Decimal
 from typing import Annotated
 
@@ -62,15 +61,20 @@ class GetProductListRequest(BaseModel):
     keyword: str | None = Field(None, description="商品关键词")
 
 
-# 商品列表项的响应模板，对应 products 表字段
+# 商品列表项的响应模板，仅包含列表展示字段
 class ProductListItem(BaseModel):
     id: int = Field(..., description="商品ID")
-    product_code: str = Field(..., description="商品编码")
     name: str = Field(..., description="商品名称")
-    description: str = Field(..., description="商品描述")
     category_id: int = Field(..., description="所属分类ID")
     price: Decimal = Field(..., ge=0, max_digits=10, decimal_places=2, description="商品价格，JSON 中以字符串返回")
     stock: int = Field(..., ge=0, description="库存数量")
-    status: int = Field(..., description="商品状态，1 表示上架")
-    created_at: datetime = Field(..., description="创建时间")
-    updated_at: datetime = Field(..., description="更新时间")
+
+# 商品详情响应模板
+class ProductDetailResponse(BaseModel):
+    id: int = Field(..., description="商品ID")
+    name: str = Field(..., description="商品名称")
+    description: str = Field(..., description="商品描述")
+    category_id: int = Field(..., description="所属分类ID")
+    status: int = Field(..., description="商品状态")
+
+

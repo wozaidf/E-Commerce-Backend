@@ -93,7 +93,7 @@ class CategoryAlreadyExistsException(BusinessException):
             status_code=409,
         )
 
-
+# 商品不存在
 class ProductNotFoundException(BusinessException):
 
     def __init__(self):
@@ -101,6 +101,15 @@ class ProductNotFoundException(BusinessException):
             code=ErrorCode.PRODUCT_NOT_FOUND,
             message="商品不存在",
             status_code=404
+        )
+
+
+class ProductDetailBusyException(BusinessException):
+    def __init__(self):
+        super().__init__(
+            code=ErrorCode.PRODUCT_DETAIL_BUSY,
+            message="商品详情查询繁忙，请稍后重试",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
         )
 
 
@@ -150,4 +159,13 @@ class InvalidCategoryHierarchyException(BusinessException):
             code=ErrorCode.INVALID_CATEGORY_HIERARCHY,
             message="父分类不能是自身或自己的下级分类",
             status_code=400,
+        )
+
+# 互斥锁获取失败
+class LockAcquisitionTimeoutException(BusinessException):
+    def __init__(self):
+        super().__init__(
+            code=ErrorCode.LOCK_ACQUISITION_TIMEOUT,
+            message="获取互斥锁超时",
+            status_code=503,
         )

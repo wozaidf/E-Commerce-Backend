@@ -1,15 +1,19 @@
 from fastapi import APIRouter, status, Depends, Query
-from src.schemas.product import GetProductListRequest, ProductListItem
 from src.schemas.user import PageResponse
 from src.core.response import ApiResponse, success
-from src.schemas.product import ProductCategoryResponse, CreateProductCategoryRequest, \
-    CreateProductCategoryResponse, UpdateProductCategoryRequest, UpdateProductCategoryResponse
+from src.schemas.product import (
+    ProductCategoryResponse, CreateProductCategoryRequest,
+    CreateProductCategoryResponse, UpdateProductCategoryRequest,
+    UpdateProductCategoryResponse, GetProductListRequest,
+    ProductListItem, ProductDetailResponse
+)
 from pymysql import Connection
 from redis import Redis
 from typing import Annotated
 from src.db.mysql import get_connection
 from src.db.redis import get_redis
-from src.services.product import list_product_categories, create_category, update_category, get_product_list
+from src.services.product import (list_product_categories, create_category,
+                                  update_category, get_product_list, get_detail)
 from src.core.dependencies import require_admin
 
 router = APIRouter(tags=["商品管理"])
@@ -56,3 +60,17 @@ def get_products(
         redis_client: Annotated[Redis, Depends(get_redis)]  # 获取 Redis 客户端
 ):
     return success(data=get_product_list(request, connection, redis_client))
+
+
+# 商品详情接口
+@router.get(
+    "/products/{id}",
+    status_code=status.HTTP_200_OK,
+    response_model=ApiResponse[ProductDetailResponse],
+)
+def get_product_detail(
+        id: int,
+        connection: Annotated[Connection, Depends(get_connection)],
+        redis_client: Annotated[Redis, Depends(get_redis)]  # 获取 Redis 客户端
+):
+    return success(data=get_detail(id, connection, redis_client))

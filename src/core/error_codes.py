@@ -28,6 +28,7 @@ class ErrorCode(IntEnum):
     CATEGORY_ALREADY_EXISTS = 30004  # 同一父分类下名称重复
 
     INVALID_CATEGORY_HIERARCHY = 30006  # 分类父级关系形成循环
+    PRODUCT_DETAIL_BUSY = 30007  # 商品详情查询等待超时
 
     # 库存异常
     INVENTORY_NOT_FOUND = 40001  # 商品对应的库存记录不存在
@@ -53,3 +54,6 @@ class ErrorCode(IntEnum):
     ACCESS_TOKEN_EXPIRED = 80001
     REFRESH_TOKEN_EXPIRED = 80002
     INVALID_TOKEN = 80003
+
+    # redis 锁异常
+    LOCK_ACQUISITION_TIMEOUT = 90001  # 获取互斥锁超
