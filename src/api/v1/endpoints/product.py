@@ -5,7 +5,9 @@ from src.schemas.product import (
     ProductCategoryResponse, CreateProductCategoryRequest,
     CreateProductCategoryResponse, UpdateProductCategoryRequest,
     UpdateProductCategoryResponse, GetProductListRequest,
-    ProductListItem, ProductDetailResponse,CreateProductRequest
+    ProductListItem, ProductDetailResponse, CreateProductRequest,
+    UpdateProductRequest,
+
 )
 from pymysql import Connection
 from redis import Redis
@@ -14,7 +16,10 @@ from src.db.mysql import get_connection
 from src.db.redis import get_redis
 from src.services.product import (
     list_product_categories, create_category,
-    update_category, get_product_list, get_detail,create_product
+    update_category, get_product_list,
+    get_detail, create_product,
+    update_product
+
 )
 from src.core.dependencies import require_admin
 
@@ -91,3 +96,19 @@ def create_product_detail(
         redis_client: Annotated[Redis, Depends(get_redis)]
 ):
     return success(data=create_product(request, connection, redis_client))
+
+
+# 管理员修改商品
+@router.patch(
+    "/products/{id}",
+    status_code=status.HTTP_200_OK,
+    response_model=ApiResponse[ProductDetailResponse],
+    dependencies=[Depends(require_admin)]
+)
+def update_product_detail(
+        id: int,
+        request: UpdateProductRequest,
+        connection: Annotated[Connection, Depends(get_connection)],
+        redis_client: Annotated[Redis, Depends(get_redis)]
+):
+    return success(data=update_product(id, request, connection, redis_client))

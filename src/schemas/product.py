@@ -89,3 +89,13 @@ class CreateProductRequest(BaseModel):
     price: Decimal = Field(..., ge=0, max_digits=10, decimal_places=2, description="商品价格，JSON 中以字符串传入")
     stock: int = Field(..., ge=0, description="库存数量")
     status: int = Field(..., description="商品状态")
+
+# 修改商品请求模板
+class UpdateProductRequest(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)] | None = Field(None,
+                                                                                                                description="商品名称")
+    description: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)] | None = Field(None,
+                                                                                                                 description="商品描述")
+    category_id: int | None = Field(None, gt=0, description="所属分类ID")
+
+    status: int | None = Field(None, description="商品状态")

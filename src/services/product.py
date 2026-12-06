@@ -18,7 +18,8 @@ from src.core.business_exceptions import (
 from src.schemas.product import (
     CategoryItem, ProductCategoryResponse, CreateProductCategoryRequest,
     CreateProductCategoryResponse, UpdateProductCategoryRequest,
-    UpdateProductCategoryResponse, ProductDetailResponse, CreateProductRequest
+    UpdateProductCategoryResponse, ProductDetailResponse, CreateProductRequest,
+    UpdateProductRequest
 )
 
 import logging
@@ -542,3 +543,87 @@ def create_product(
         category_id=request.category_id,
         status=1
     )
+
+
+# 更新商品服务
+def update_product(
+        id: int,
+        request: UpdateProductRequest,
+        connection: Connection,
+        redis_client: Redis
+) -> ProductDetailResponse:
+    try:
+        with connection.cursor(DictCursor) as cursor:
+            # 1、检查商品是否存在
+            cursor.execute(
+                "SELECT id, name, description, category_id, status FROM products WHERE id = %s FOR UPDATE",
+                (id,)
+            )
+            product = cursor.fetchone()
+            if product is None:
+                raise ProductNotFoundException()
+
+            # 2、检查商品分类是否存在，检查请求中是否包含 category_id，如果包含则检查该分类是否存在
+            if request.category_id is not None:
+                cursor.execute(
+                    "SELECT id FROM product_categories WHERE id = %s",
+                    (request.category_id,)
+                )
+                if cursor.fetchone() is None:
+                    raise CategoryNotFoundException()
+            # 3、构建动态更新 SQL
+            update_fields = []
+            update_values = []
+
+            for field, value in request.model_dump(exclude_unset=True).items():
+                update_fields.append(f"{field} = %s")
+                update_values.append(value)
+
+            if not update_fields:
+                connection.commit()
+                # 没有需要更新的字段，直接返回当前商品详情
+                return ProductDetailResponse(**product)
+
+            update_values.append(id)  # 添加商品 ID 用于 WHERE 条件
+
+            update_sql = f"""
+                        UPDATE products
+                        SET {', '.join(update_fields)}
+                        WHERE id = %s
+                    """
+
+            # 4、执行更新 SQL
+            cursor.execute(update_sql, update_values)
+
+            # 4.1 查询更新后的商品详情
+            cursor.execute(
+                "SELECT id, name, description, category_id, status "
+                "FROM products WHERE id = %s",
+                (id,)
+            )
+
+            updated_product = cursor.fetchone()
+
+            result = ProductDetailResponse(**updated_product)
+            connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+
+    # 5、更新成功后，删除商品详情缓存和商品列表缓存，确保下次查询时获取最新数据
+    try:
+        # 5.1删除商品详情缓存
+        product_cache_key = f"products:detail:{id}"
+        redis_client.delete(product_cache_key)
+
+        # 5.2删除所有商品列表缓存
+        for key in redis_client.scan_iter(
+                match="products:list:*",
+                count=100
+        ):
+            redis_client.delete(key)
+    except RedisError:
+        logger.warning("商品缓存删除失败", exc_info=True)
+
+    # 6、返回更新后的商品详情
+    return result
