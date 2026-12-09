@@ -610,7 +610,7 @@ def update_product(
         connection.rollback()
         raise
 
-    # 5、更新成功后，删除商品详情缓存和商品列表缓存，确保下次查询时获取最新数据
+    # 5、更新成功后，删除商品redis详情缓存和商品列表缓存，确保下次查询时获取最新数据
     try:
         # 5.1删除商品详情缓存
         product_cache_key = f"products:detail:{id}"

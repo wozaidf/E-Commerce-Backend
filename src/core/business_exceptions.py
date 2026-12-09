@@ -113,6 +113,7 @@ class ProductDetailBusyException(BusinessException):
         )
 
 
+# 商品库存不足
 class InsufficientStockException(BusinessException):
 
     def __init__(self):
