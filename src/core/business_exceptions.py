@@ -170,3 +170,49 @@ class LockAcquisitionTimeoutException(BusinessException):
             message="获取互斥锁超时",
             status_code=503,
         )
+
+
+# 商品未上架
+class ProductNotOnSaleException(BusinessException):
+    def __init__(self):
+        super().__init__(
+            code=ErrorCode.NOT_ON_SALE,
+            message="商品未上架",
+            status_code=503,
+        )
+
+# 订单详细没有找到
+class OrderItemsNotFoundException(BusinessException):
+    def __init__(self):
+        super().__init__(
+            code=ErrorCode.NOT_ON_SALE,
+            message="订单详细没有找到",
+            status_code=503,
+        )
+
+# 订单未找到
+class OrderNotFoundException(BusinessException):
+    def __init__(self):
+        super().__init__(
+            code=ErrorCode.NOT_ON_SALE,
+            message="订单未找到",
+            status_code=503,
+        )
+
+# 库存释放失败异常
+class InventoryReleaseException(BaseException):
+    def __init__(self):
+        super().__init__(
+            code=ErrorCode.NOT_ON_SALE,
+            message="库存释放失败异常",
+            status_code=503,
+        )
+
+# 订单状态冲突异常
+class OrderStatusConflictException(BaseException):
+    def __init__(self):
+        super().__init__(
+            code=ErrorCode.NOT_ON_SALE,
+            message="订单状态冲突异常",
+            status_code=503,
+        )

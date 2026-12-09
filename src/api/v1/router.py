@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from src.api.v1.endpoints import auth, user, health, product,inventory
+from src.api.v1.endpoints import auth, user, health, product, inventory, orders
 
 api_router = APIRouter()
 
@@ -34,4 +34,11 @@ api_router.include_router(
 api_router.include_router(
     inventory.router,
     tags=["库存与购物车"]
+)
+
+# 订单管理
+api_router.include_router(
+    orders.router,
+    prefix="/orders",
+    tags=["订单管理"]
 )

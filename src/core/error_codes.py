@@ -57,3 +57,5 @@ class ErrorCode(IntEnum):
 
     # redis 锁异常
     LOCK_ACQUISITION_TIMEOUT = 90001  # 获取互斥锁超
+
+    NOT_ON_SALE = 90002 # 商品没有上架
