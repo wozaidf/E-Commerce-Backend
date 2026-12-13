@@ -13,6 +13,7 @@ from uuid import uuid4
 
 from decimal import Decimal
 from src.schemas.orders import OrderResponse, OrderRequest, CancelOrderResponse
+from src.mq.producer import publish_order_timeout
 
 import logging
 
@@ -180,7 +181,13 @@ def create_order_server(
         connection.rollback()
         raise
 
-    # 11、删除 Redis 中相关的商品缓存
+    # 11、向 RabbitMQ 发送订单超时关闭消息
+    try:
+        publish_order_timeout(order_id, user_id)
+    except Exception:
+        logger.exception("订单超时消息发送失败")
+
+    # 12、删除 Redis 中相关的商品缓存
     try:
         # 删除商品详情缓存
         for product_id in product_ids:
@@ -198,7 +205,7 @@ def create_order_server(
     except RedisError:
         logger.exception("Redis 商品缓存删除失败")
 
-    # 12、返回创建成功的订单信息
+    # 13、返回创建成功的订单信息
     return OrderResponse(
         id=order_id,
         order_no=order_no,
@@ -208,29 +215,83 @@ def create_order_server(
     )
 
 
-# 用户取消订单服务函数
-def cancel_order_server(
+
+
+# 删除订单涉及的商品缓存
+def _delete_order_product_cache(
+        redis_client: Redis,
+        product_ids: list[int]
+) -> None:
+    try:
+        # 1、删除商品详情缓存
+        for product_id in product_ids:
+            redis_client.delete(
+                f"products:detail:{product_id}"
+            )
+
+        # 2、删除商品列表缓存
+        for key in redis_client.scan_iter(
+                match="products:list:*",
+                count=100
+        ):
+            redis_client.delete(key)
+
+    except RedisError:
+        logger.exception("Redis 商品缓存删除失败")
+
+# 订单尚未达到超时时间异常
+class OrderNotExpiredException(Exception):
+    pass
+
+
+# 取消订单公共核心服务函数
+def _cancel_order_core(
         order_id: int,
         connection: Connection,
         redis_client: Redis,
-        user_id: int
-) -> CancelOrderResponse:
+        user_id: int | None = None,
+        is_timeout: bool = False
+) -> CancelOrderResponse | None:
+
+    # 防止用户主动取消时遗漏用户身份
+    if not is_timeout and user_id is None:
+        raise ValueError("用户主动取消订单必须提供 user_id")
+
+    # 保存需要删除缓存的商品 ID
+    product_ids = []
+
     try:
         # 1、开启 MySQL 事务
         connection.begin()
 
         with connection.cursor(DictCursor) as cursor:
 
-            # 2、查询当前用户的订单信息，并添加排他锁
-            cursor.execute(
-                """
-                SELECT id, status
-                FROM orders
-                WHERE id = %s AND user_id = %s
-                FOR UPDATE
-                """,
-                (order_id, user_id)
-            )
+            # 2、根据取消方式查询订单，并添加排他锁
+            if is_timeout:
+
+                # 系统超时取消，无需校验用户权限
+                cursor.execute(
+                    """
+                    SELECT id, status
+                    FROM orders
+                    WHERE id = %s
+                    FOR UPDATE
+                    """,
+                    (order_id,)
+                )
+
+            else:
+
+                # 用户主动取消，需要校验订单所属用户
+                cursor.execute(
+                    """
+                    SELECT id, status
+                    FROM orders
+                    WHERE id = %s AND user_id = %s
+                    FOR UPDATE
+                    """,
+                    (order_id, user_id)
+                )
 
             order = cursor.fetchone()
 
@@ -249,9 +310,35 @@ def cancel_order_server(
 
             # 只有待支付订单才允许取消
             if order["status"] != "pending":
+
+                # 系统超时取消时，订单已支付等情况属于正常情况
+                if is_timeout:
+                    connection.commit()
+                    return None
+
+                # 用户主动取消时，抛出订单状态冲突异常
                 raise OrderStatusConflictException()
 
-            # 5、查询订单明细，并按照商品 ID 升序排序
+            # 5、系统超时取消需要额外检查订单是否超时
+            if is_timeout:
+                cursor.execute(
+                    """
+                    SELECT id
+                    FROM orders
+                    WHERE id = %s
+                    AND created_at <= DATE_SUB(
+                        CURRENT_TIMESTAMP,
+                        INTERVAL 30 MINUTE
+                    )
+                    """,
+                    (order_id,)
+                )
+
+                # 订单尚未达到超时时间
+                if cursor.fetchone() is None:
+                    raise OrderNotExpiredException()
+
+            # 6、查询订单明细，并按照商品 ID 升序排序
             # 统一加锁顺序，降低数据库死锁发生的概率
             cursor.execute(
                 """
@@ -269,7 +356,7 @@ def cancel_order_server(
             if not order_items:
                 raise OrderItemsNotFoundException()
 
-            # 6、依次释放商品预占库存（条件原子更新）
+            # 7、依次释放商品预占库存（条件原子更新）
             for item in order_items:
                 cursor.execute(
                     """
@@ -291,7 +378,10 @@ def cancel_order_server(
                 if cursor.rowcount != 1:
                     raise InventoryReleaseException()
 
-            # 7、更新订单状态及取消时间
+                # 保存需要删除缓存的商品 ID
+                product_ids.append(item["product_id"])
+
+            # 8、更新订单状态及取消时间
             cursor.execute(
                 """
                 UPDATE orders
@@ -307,35 +397,52 @@ def cancel_order_server(
             if cursor.rowcount != 1:
                 raise OrderStatusConflictException()
 
-        # 8、提交 MySQL 事务，释放排他锁
+        # 9、提交 MySQL 事务，释放排他锁
         connection.commit()
 
     except Exception:
         connection.rollback()
         raise
 
-    # 9、删除 Redis 中相关的商品缓存
-    try:
-        # 删除商品详情缓存
-        for item in order_items:
-            product_id = item["product_id"]
+    # 10、删除 Redis 中相关的商品缓存
+    _delete_order_product_cache(
+        redis_client=redis_client,
+        product_ids=product_ids
+    )
 
-            redis_client.delete(
-                f"products:detail:{product_id}"
-            )
-
-        # 删除商品列表缓存
-        for key in redis_client.scan_iter(
-                match="products:list:*",
-                count=100
-        ):
-            redis_client.delete(key)
-
-    except RedisError:
-        logger.exception("Redis 商品缓存删除失败")
-
-    # 10、返回订单取消结果
+    # 11、返回订单取消结果
     return CancelOrderResponse(
         id=order_id,
         status="cancelled"
+    )
+
+
+# 用户取消订单服务函数
+def cancel_order_server(
+        order_id: int,
+        connection: Connection,
+        redis_client: Redis,
+        user_id: int
+) -> CancelOrderResponse:
+
+    return _cancel_order_core(
+        order_id=order_id,
+        connection=connection,
+        redis_client=redis_client,
+        user_id=user_id,
+        is_timeout=False
+    )
+
+# 系统超时自动取消订单服务函数
+def timeout_cancel_order_server(
+        order_id: int,
+        connection: Connection,
+        redis_client: Redis
+) -> CancelOrderResponse | None:
+
+    return _cancel_order_core(
+        order_id=order_id,
+        connection=connection,
+        redis_client=redis_client,
+        is_timeout=True
     )
